@@ -10,12 +10,10 @@ import {
   Coins,
   History,
   House,
-  LoaderCircle,
   PackageOpen,
   ReceiptText,
   ShieldCheck,
   WalletCards,
-  WifiOff,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
@@ -24,8 +22,15 @@ import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Textarea } from '@/components/ui/textarea';
-import type { EstimateRecord } from '@/db/estimates';
-import { calculateEstimate, formatUnits, INDUSTRIES, type Industry, parseWan } from '@/lib/loan';
+import {
+  calculateEstimate,
+  formatUnits,
+  INDUSTRIES,
+  POLICY_VERSION,
+  type EstimateRecord,
+  type Industry,
+  parseWan,
+} from '@/lib/loan';
 
 type MoneyField = 'property' | 'vehicle' | 'receivables' | 'inventory' | 'liabilities' | 'salesRevenue';
 type MoneyState = Record<MoneyField, string>;
@@ -63,6 +68,34 @@ const EMPTY_MONEY: MoneyState = {
   liabilities: '',
   salesRevenue: '',
 };
+
+const HISTORY_KEY = 'loan-limit-estimates-v1';
+
+function readLocalHistory(): EstimateRecord[] {
+  try {
+    const value = JSON.parse(localStorage.getItem(HISTORY_KEY) ?? '[]');
+    return Array.isArray(value) ? (value as EstimateRecord[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveLocalRecord(payload: ApiPayload): EstimateRecord {
+  const result = calculateEstimate(payload);
+  const record: EstimateRecord = {
+    ...payload,
+    ...result,
+    id: crypto.randomUUID(),
+    finalLimitUnits: result.finalLimitWan * 100,
+    policyVersion: POLICY_VERSION,
+    createdById: 'local',
+    createdByEmail: '本机记录',
+    createdAt: new Date().toISOString(),
+  };
+  const current = readLocalHistory();
+  localStorage.setItem(HISTORY_KEY, JSON.stringify([record, ...current]));
+  return record;
+}
 
 const TOOL_SCHEMA = {
   type: 'object',
@@ -230,13 +263,9 @@ export default function Home() {
   const [customerName, setCustomerName] = useState('');
   const [notes, setNotes] = useState('');
   const [activeTab, setActiveTab] = useState<'calculator' | 'history'>('calculator');
-  const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
   const [records, setRecords] = useState<EstimateRecord[]>([]);
   const [historyLoaded, setHistoryLoaded] = useState(false);
-  const [historyError, setHistoryError] = useState('');
-  const [loadingHistory, setLoadingHistory] = useState(false);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [selectedRecord, setSelectedRecord] = useState<EstimateRecord | null>(null);
 
   const parsed = useMemo(() => parseMoneyState(money), [money]);
@@ -253,65 +282,35 @@ export default function Home() {
     [industry, parsed],
   );
 
-  async function loadHistory(cursor?: string) {
-    if (!navigator.onLine) {
-      setHistoryError('当前处于离线状态，联网后可查看团队历史。');
-      return;
-    }
-    setLoadingHistory(true);
-    setHistoryError('');
-    try {
-      const query = cursor ? `?limit=50&cursor=${encodeURIComponent(cursor)}` : '?limit=50';
-      const response = await fetch(`/api/estimates${query}`, { cache: 'no-store' });
-      const data = (await response.json()) as { items?: EstimateRecord[]; nextCursor?: string | null; error?: string };
-      if (!response.ok) throw new Error(data.error || '历史记录暂时无法加载');
-      setRecords((current) => (cursor ? [...current, ...(data.items ?? [])] : data.items ?? []));
-      setNextCursor(data.nextCursor ?? null);
-      setHistoryLoaded(true);
-    } catch (error) {
-      setHistoryError(error instanceof Error ? error.message : '历史记录暂时无法加载');
-    } finally {
-      setLoadingHistory(false);
-    }
+  function loadHistory() {
+    setRecords(readLocalHistory());
+    setHistoryLoaded(true);
   }
 
   function openHistory() {
     setActiveTab('history');
-    if (!historyLoaded && !loadingHistory) void loadHistory();
+    if (!historyLoaded) loadHistory();
   }
 
-  async function saveEstimate() {
+  function saveEstimate() {
     setMessage('');
     const payload = buildPayload(customerName, notes, industry, money);
     if (!payload) {
       setMessage(!customerName.trim() ? '请填写客户名称' : '请检查金额格式');
       return;
     }
-    if (!navigator.onLine) {
-      setMessage('当前处于离线状态，联网后才能保存。');
-      return;
-    }
-    setSaving(true);
     try {
-      const response = await fetch('/api/estimates', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      const data = (await response.json()) as { record?: EstimateRecord; error?: string };
-      if (!response.ok || !data.record) throw new Error(data.error || '保存失败，请稍后重试');
-      setRecords((current) => [data.record!, ...current]);
+      const record = saveLocalRecord(payload);
+      setRecords(readLocalHistory());
       setHistoryLoaded(true);
-      setMessage('本次测算已保存到团队历史');
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : '保存失败，请稍后重试');
-    } finally {
-      setSaving(false);
+      setMessage(`已保存 ${record.customerName} 的本机记录`);
+    } catch {
+      setMessage('本机存储空间不足，暂时无法保存');
     }
   }
 
   useEffect(() => {
-    if ('serviceWorker' in navigator) void navigator.serviceWorker.register('/sw.js');
+    if ('serviceWorker' in navigator) void navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`);
 
     const context = (document as Document & {
       modelContext?: { registerTool: (tool: unknown, options?: { signal?: AbortSignal }) => void | Promise<void> };
@@ -348,26 +347,22 @@ export default function Home() {
       await context.registerTool({
         name: 'save_loan_estimate',
         title: '保存贷款测算',
-        description: '测算并保存一条团队可见、不可编辑的客户贷款额度快照。',
+        description: '测算并保存一条仅保存在当前设备、不可编辑的客户贷款额度快照。',
         inputSchema: { ...TOOL_SCHEMA, required: ['customerName', ...TOOL_SCHEMA.required] },
         annotations: { readOnlyHint: false, untrustedContentHint: false },
-        execute: async (input: unknown) => {
+        execute: (input: unknown) => {
           const normalized = normalizeToolInput(input, true);
           const payload = buildPayload(normalized.customerName, normalized.notes, normalized.industry, normalized.money)!;
-          const response = await fetch('/api/estimates', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
-          });
-          const data = (await response.json()) as { record?: EstimateRecord; error?: string };
-          if (!response.ok || !data.record) throw new Error(data.error || '保存失败');
+          const record = saveLocalRecord(payload);
           setIndustry(normalized.industry);
           setMoney(normalized.money);
           setCustomerName(normalized.customerName);
           setNotes(normalized.notes);
-          setRecords((current) => [data.record!, ...current]);
+          setRecords(readLocalHistory());
           setHistoryLoaded(true);
-          setMessage('本次测算已保存到团队历史');
+          setMessage(`已保存 ${record.customerName} 的本机记录`);
           setActiveTab('calculator');
-          return { id: data.record.id, finalLimitWan: data.record.finalLimitUnits / 100, status: 'saved' };
+          return { id: record.id, finalLimitWan: record.finalLimitUnits / 100, status: 'saved-locally' };
         },
       }, { signal: lifecycle.signal });
     };
@@ -425,9 +420,7 @@ export default function Home() {
                   <div className="mt-4 space-y-4">
                     <div className="space-y-2"><Label htmlFor="customerName">客户名称</Label><Input id="customerName" value={customerName} onChange={(event) => setCustomerName(event.target.value)} maxLength={120} className="h-12 rounded-xl" placeholder="例如：华星制造有限公司" /></div>
                     <div className="space-y-2"><Label htmlFor="notes">备注（选填）</Label><Textarea id="notes" value={notes} onChange={(event) => setNotes(event.target.value)} maxLength={1000} placeholder="补充说明" className="rounded-xl" /></div>
-                    <Button onClick={() => void saveEstimate()} className="h-12 w-full rounded-xl bg-teal-800 text-base hover:bg-teal-900" disabled={saving}>
-                      {saving ? <><LoaderCircle className="animate-spin" />正在保存</> : '保存本次测算'}
-                    </Button>
+                    <Button onClick={saveEstimate} className="h-12 w-full rounded-xl bg-teal-800 text-base hover:bg-teal-900">保存本次测算</Button>
                     {message && <output className={`flex items-center justify-center gap-1 text-center text-sm ${message.includes('已保存') ? 'text-teal-700' : 'text-red-600'}`}>{message.includes('已保存') && <CheckCircle2 className="size-4" />}{message}</output>}
                     <p className="text-center text-xs leading-5 text-slate-500">仅供初步测算，最终额度以正式审批结果为准</p>
                   </div>
@@ -437,9 +430,8 @@ export default function Home() {
           </>
         ) : (
           <section className="space-y-4">
-            <div><h2 className="text-xl font-bold">团队历史</h2><p className="mt-1 text-sm text-slate-500">所有获准客户经理保存的测算快照</p></div>
-            {historyError && <div role="alert" className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><WifiOff className="mt-0.5 size-5 shrink-0" /><div><p>{historyError}</p><Button variant="outline" size="sm" className="mt-3" onClick={() => void loadHistory()}>重新加载</Button></div></div>}
-            {!historyError && !loadingHistory && records.length === 0 && (
+            <div><h2 className="text-xl font-bold">本机历史</h2><p className="mt-1 text-sm text-slate-500">记录只保存在当前手机或浏览器中</p></div>
+            {records.length === 0 && (
               <Empty className="min-h-72 border border-slate-200 bg-white"><EmptyHeader><EmptyMedia variant="icon"><ClipboardClock /></EmptyMedia><EmptyTitle>还没有测算记录</EmptyTitle><EmptyDescription>保存第一条客户测算后，会在这里留下可追溯的快照。</EmptyDescription></EmptyHeader></Empty>
             )}
             <div className="space-y-3">
@@ -450,8 +442,6 @@ export default function Home() {
                 </button>
               ))}
             </div>
-            {loadingHistory && <div className="flex items-center justify-center gap-2 py-10 text-sm text-slate-500"><LoaderCircle className="size-5 animate-spin" />正在加载</div>}
-            {nextCursor && !loadingHistory && <Button variant="outline" className="h-11 w-full rounded-xl" onClick={() => void loadHistory(nextCursor)}>加载更多</Button>}
           </section>
         )}
       </div>

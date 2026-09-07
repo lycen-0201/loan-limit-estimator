@@ -28,6 +28,17 @@ export type EstimateResult = {
   limitingMethods: string[];
 };
 
+export type EstimateRecord = EstimateInputUnits & EstimateResult & {
+  id: string;
+  customerName: string;
+  notes: string;
+  finalLimitUnits: number;
+  policyVersion: string;
+  createdById: string;
+  createdByEmail: string;
+  createdAt: string;
+};
+
 export function parseWan(value: string): number | null {
   const normalized = value.trim();
   if (!normalized) return 0;
