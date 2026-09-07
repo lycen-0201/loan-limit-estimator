@@ -1,0 +1,79 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import 'shadcn/tailwind.css';
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --radius-sm: calc(var(--radius) * 0.65);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.35);
+}
+
+:root {
+  --background: oklch(0.97 0.012 180);
+  --foreground: oklch(0.19 0.025 210);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.19 0.025 210);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.19 0.025 210);
+  --primary: oklch(0.37 0.07 185);
+  --primary-foreground: oklch(0.99 0 0);
+  --secondary: oklch(0.93 0.025 178);
+  --secondary-foreground: oklch(0.28 0.055 188);
+  --muted: oklch(0.95 0.01 190);
+  --muted-foreground: oklch(0.49 0.02 210);
+  --accent: oklch(0.91 0.04 180);
+  --accent-foreground: oklch(0.27 0.055 188);
+  --destructive: oklch(0.58 0.2 28);
+  --border: oklch(0.9 0.015 190);
+  --input: oklch(0.9 0.015 190);
+  --ring: oklch(0.55 0.08 185);
+  --radius: 0.8rem;
+}
+
+@layer base {
+  * { @apply border-border outline-ring/50; }
+  html { @apply bg-background font-sans; }
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+  button, input, textarea { font: inherit; }
+}
+
+@layer components {
+  .panel-card {
+    @apply rounded-[1.5rem] border border-white bg-white/95 p-5 shadow-[0_8px_30px_rgb(15_73_70/7%)];
+  }
+  .section-heading { @apply flex items-center gap-3 text-teal-800; }
+  .section-heading > div { @apply min-w-0; }
+  .section-heading h2 { @apply font-bold text-slate-900; }
+  .section-heading p { @apply mt-0.5 text-xs leading-5 text-slate-500; }
+  .bottom-nav {
+    @apply fixed inset-x-0 bottom-0 z-40 mx-auto flex max-w-md justify-around border-t border-slate-200 bg-white/95 px-8 pt-2 shadow-[0_-8px_30px_rgb(15_73_70/8%)] backdrop-blur-xl;
+    padding-bottom: max(0.55rem, env(safe-area-inset-bottom));
+  }
+  .bottom-nav button {
+    @apply flex min-h-14 min-w-24 flex-col items-center justify-center gap-1 rounded-xl text-xs font-semibold text-slate-400 transition-colors;
+  }
+  .bottom-nav button svg { @apply size-5; }
+  .bottom-nav .bottom-nav-active { @apply bg-teal-50 text-teal-800; }
+}
