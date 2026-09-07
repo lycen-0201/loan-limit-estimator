@@ -13,6 +13,7 @@ import {
   PackageOpen,
   ReceiptText,
   ShieldCheck,
+  Trash2,
   WalletCards,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -95,6 +96,12 @@ function saveLocalRecord(payload: ApiPayload): EstimateRecord {
   const current = readLocalHistory();
   localStorage.setItem(HISTORY_KEY, JSON.stringify([record, ...current]));
   return record;
+}
+
+function deleteLocalRecord(id: string): EstimateRecord[] {
+  const records = readLocalHistory().filter((record) => record.id !== id);
+  localStorage.setItem(HISTORY_KEY, JSON.stringify(records));
+  return records;
 }
 
 const TOOL_SCHEMA = {
@@ -217,7 +224,11 @@ function ResultCard({ result }: { result: ReturnType<typeof calculateEstimate> }
   );
 }
 
-function DetailSheet({ record, onClose }: { record: EstimateRecord | null; onClose: () => void }) {
+function DetailSheet({ record, onClose, onDelete }: {
+  record: EstimateRecord | null;
+  onClose: () => void;
+  onDelete: (record: EstimateRecord) => void;
+}) {
   if (!record) return null;
   const rows = [
     ['房产', record.propertyUnits], ['车辆', record.vehicleUnits], ['应收账款', record.receivablesUnits],
@@ -251,6 +262,9 @@ function DetailSheet({ record, onClose }: { record: EstimateRecord | null; onClo
             <p className="mt-1">规则版本：{record.policyVersion}</p>
             {record.notes && <p className="mt-3 border-t border-slate-100 pt-3">备注：{record.notes}</p>}
           </div>
+          <Button variant="outline" onClick={() => onDelete(record)} className="mt-4 h-12 w-full rounded-xl border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700">
+            <Trash2 className="size-4" />删除本条记录
+          </Button>
         </div>
       </SheetContent>
     </Sheet>
@@ -307,6 +321,12 @@ export default function Home() {
     } catch {
       setMessage('本机存储空间不足，暂时无法保存');
     }
+  }
+
+  function deleteEstimate(record: EstimateRecord) {
+    if (!window.confirm(`确定删除“${record.customerName}”的这条测算记录吗？删除后无法恢复。`)) return;
+    setRecords(deleteLocalRecord(record.id));
+    setSelectedRecord(null);
   }
 
   useEffect(() => {
@@ -434,12 +454,44 @@ export default function Home() {
             {records.length === 0 && (
               <Empty className="min-h-72 border border-slate-200 bg-white"><EmptyHeader><EmptyMedia variant="icon"><ClipboardClock /></EmptyMedia><EmptyTitle>还没有测算记录</EmptyTitle><EmptyDescription>保存第一条客户测算后，会在这里留下可追溯的快照。</EmptyDescription></EmptyHeader></Empty>
             )}
-            <div className="space-y-3">
+              <div className="space-y-3">
               {records.map((record) => (
-                <button key={record.id} type="button" aria-label={`查看 ${record.customerName} 的测算详情`} onClick={() => setSelectedRecord(record)} className="flex min-h-24 w-full items-center justify-between rounded-2xl border border-white bg-white p-4 text-left shadow-[0_6px_24px_rgb(15_73_70/6%)] transition hover:border-teal-200 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-teal-600/30">
-                  <div className="min-w-0"><p className="truncate font-bold">{record.customerName}</p><p className="mt-1 text-sm text-slate-500">{INDUSTRIES[record.industry].label} · {record.createdByEmail}</p><p className="mt-1 text-xs text-slate-400">{new Date(record.createdAt).toLocaleString('zh-CN')}</p></div>
-                  <div className="ml-3 shrink-0 text-right"><p className="text-2xl font-bold tabular-nums text-teal-800">{formatUnits(record.finalLimitUnits)}</p><p className="text-xs text-slate-400">万元</p></div>
-                </button>
+                <div
+                  key={record.id}
+                  role="button"
+                  aria-label={`查看 ${record.customerName} 的测算详情`}
+                  tabIndex={0}
+                  onClick={() => setSelectedRecord(record)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault();
+                      setSelectedRecord(record);
+                    }
+                  }}
+                  className="flex min-h-24 w-full items-center justify-between rounded-2xl border border-white bg-white p-4 text-left shadow-[0_6px_24px_rgb(15_73_70/6%)] transition hover:border-teal-200 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-teal-600/30"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate font-bold">{record.customerName}</p>
+                    <p className="mt-1 text-sm text-slate-500">{INDUSTRIES[record.industry].label} · {record.createdByEmail}</p>
+                    <p className="mt-1 text-xs text-slate-400">{new Date(record.createdAt).toLocaleString('zh-CN')}</p>
+                  </div>
+                  <div className="ml-3 flex shrink-0 items-center gap-2">
+                    <div className="text-right">
+                      <p className="text-2xl font-bold tabular-nums text-teal-800">{formatUnits(record.finalLimitUnits)}</p>
+                      <p className="text-xs text-slate-400">万元</p>
+                    </div>
+                    <Button
+                      variant="outline"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        deleteEstimate(record);
+                      }}
+                      className="h-12 border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700"
+                    >
+                      <Trash2 className="size-4" />删除
+                    </Button>
+                  </div>
+                </div>
               ))}
             </div>
           </section>
@@ -450,7 +502,7 @@ export default function Home() {
         <button type="button" className={activeTab === 'calculator' ? 'bottom-nav-active' : ''} onClick={() => setActiveTab('calculator')}><Calculator />额度测算</button>
         <button type="button" className={activeTab === 'history' ? 'bottom-nav-active' : ''} onClick={openHistory}><ClipboardClock />历史记录</button>
       </nav>
-      <DetailSheet record={selectedRecord} onClose={() => setSelectedRecord(null)} />
+      <DetailSheet record={selectedRecord} onClose={() => setSelectedRecord(null)} onDelete={deleteEstimate} />
     </main>
   );
 }
